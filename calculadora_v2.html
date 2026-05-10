@@ -1,0 +1,1048 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Calculadora Física – Pico W Simulator</title>
+<style>
+/* ────────────────────────────────────────────────
+   RESET Y BASE
+──────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  background: #1a1a2e;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 100vh;
+  font-family: 'Courier New', monospace;
+  padding: 20px;
+  gap: 12px;
+  color: #ccc;
+}
+
+h1 {
+  color: #00ffff;
+  font-size: 14px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+}
+
+/* ────────────────────────────────────────────────
+   CALCULADORA: CARCASA
+──────────────────────────────────────────────── */
+.calc-body {
+  background: #2a2a3e;
+  border: 3px solid #444;
+  border-radius: 12px;
+  padding: 16px;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.6);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+/* ────────────────────────────────────────────────
+   PANTALLA ILI9341 — 240 × 320 px
+   Colores reales del display:
+     fondo     : #000000
+     texto     : #FFFFFF
+     titulo    : #FFFF00
+     selección : #0055AA
+     fraccion  : #00FFFF
+     error     : #FF4444
+     ok/result : #44FF44
+──────────────────────────────────────────────── */
+#screen {
+  width: 240px;
+  height: 320px;
+  background: #000;
+  border: 3px solid #333;
+  border-radius: 4px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  font-family: 'Courier New', monospace;
+  font-size: 8px;
+  line-height: 9px;
+  letter-spacing: 0px;
+  position: relative;
+}
+
+/* Cabecera: 1 línea */
+#screen-header {
+  background: #001133;
+  border-bottom: 1px solid #004488;
+  padding: 1px 3px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 11px;
+  flex-shrink: 0;
+}
+#screen-header .title { color: #FFFF00; font-size: 8px; font-weight: bold; }
+#screen-header .mode  { color: #00FFFF; font-size: 7px; }
+
+/* Área de contenido: scrollable virtual (mostramos páginas) */
+#screen-content {
+  flex: 1;
+  padding: 2px 3px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 0px;
+}
+
+/* Barra de estado inferior */
+#screen-status {
+  background: #001122;
+  border-top: 1px solid #004488;
+  padding: 1px 3px;
+  display: flex;
+  justify-content: space-between;
+  min-height: 11px;
+  flex-shrink: 0;
+}
+#screen-status .status-left  { color: #888; font-size: 7px; }
+#screen-status .status-right { color: #888; font-size: 7px; }
+
+/* Barra de scroll visual */
+#scroll-bar {
+  position: absolute;
+  right: 1px;
+  top: 12px;
+  bottom: 12px;
+  width: 3px;
+  background: #111;
+  border-radius: 2px;
+}
+#scroll-thumb {
+  position: absolute;
+  width: 3px;
+  background: #444;
+  border-radius: 2px;
+  transition: top 0.1s, height 0.1s;
+}
+
+/* ── Estilos de línea en pantalla ── */
+.line-normal   { color: #FFFFFF; font-size: 8px; line-height: 9px; white-space: pre; }
+.line-title    { color: #FFFF00; font-size: 8px; line-height: 9px; font-weight: bold; white-space: pre; }
+.line-selected { color: #FFFFFF; background: #0055AA; font-size: 8px; line-height: 9px; white-space: pre; display: block; }
+.line-result   { color: #44FF44; font-size: 8px; line-height: 9px; white-space: pre; }
+.line-error    { color: #FF4444; font-size: 8px; line-height: 9px; white-space: pre; }
+.line-input    { color: #00FFFF; font-size: 8px; line-height: 9px; white-space: pre; }
+.line-cursor   { color: #FFFFFF; background: #333; font-size: 8px; line-height: 9px; white-space: pre; }
+.line-dim      { color: #555; font-size: 8px; line-height: 9px; white-space: pre; }
+/* Fracciones: destacadas en cyan */
+.frac          { color: #00FFFF; }
+/* Números en resultado */
+.num-color     { color: #AAFFAA; }
+
+/* ────────────────────────────────────────────────
+   TECLADO
+──────────────────────────────────────────────── */
+#keyboard {
+  display: grid;
+  grid-template-columns: repeat(7, 32px);
+  gap: 4px;
+}
+
+.key {
+  width: 32px;
+  height: 26px;
+  border: 1px solid #555;
+  border-radius: 4px;
+  background: #2a2a3e;
+  color: #ddd;
+  font-family: 'Courier New', monospace;
+  font-size: 9px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  user-select: none;
+  transition: background 0.08s, transform 0.05s;
+}
+.key:hover  { background: #3a3a5e; }
+.key:active, .key.pressed { background: #0055AA; transform: scale(0.92); }
+
+/* Categorías de teclas */
+.key-num  { color: #FFFFFF; }
+.key-op   { color: #FFAA00; }
+.key-fn   { color: #00FFFF; }
+.key-nav  { color: #FFFF00; background: #1a1a2e; }
+.key-spec { color: #FF88FF; }
+.key-del  { background: #3a1a1a; color: #FF8888; }
+.key-ac   { background: #3a1a00; color: #FFAA00; }
+.key-enter{ background: #003a00; color: #44FF44; font-weight: bold; }
+
+/* ────────────────────────────────────────────────
+   PANEL DE CONTROL
+──────────────────────────────────────────────── */
+#control-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 240px;
+}
+.panel-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.panel-row label { color: #888; font-size: 10px; min-width: 46px; }
+.panel-row input {
+  flex: 1;
+  background: #111;
+  border: 1px solid #333;
+  color: #0ff;
+  font-family: 'Courier New', monospace;
+  font-size: 9px;
+  padding: 3px 5px;
+  border-radius: 3px;
+  outline: none;
+}
+.panel-row input:focus { border-color: #0055AA; }
+.panel-btn {
+  padding: 3px 8px;
+  background: #003355;
+  border: 1px solid #0055AA;
+  color: #00FFFF;
+  font-size: 9px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.panel-btn:hover { background: #004466; }
+#server-status {
+  font-size: 9px;
+  padding: 2px 4px;
+  border-radius: 3px;
+}
+.status-ok     { color: #44FF44; }
+.status-err    { color: #FF4444; }
+.status-wait   { color: #FFAA00; }
+#info-text {
+  color: #555;
+  font-size: 9px;
+  text-align: center;
+  line-height: 1.4;
+}
+</style>
+</head>
+<body>
+<h1>Calculadora Científica — Pico W Simulator</h1>
+
+<div class="calc-body">
+  <!-- ── PANTALLA ILI9341 240×320 ── -->
+  <div id="screen">
+    <div id="screen-header">
+      <span class="title" id="hdr-title">CALC FISICA v2</span>
+      <span class="mode"  id="hdr-mode" >MENU</span>
+    </div>
+    <div id="screen-content"></div>
+    <div id="screen-status">
+      <span class="status-left"  id="st-left" >pag 1/1</span>
+      <span class="status-right" id="st-right">SRV:--</span>
+    </div>
+    <div id="scroll-bar"><div id="scroll-thumb"></div></div>
+  </div>
+
+  <!-- ── TECLADO CIENTÍFICO ── -->
+  <div id="keyboard">
+    <!-- Fila 1: dígitos superiores + operadores -->
+    <button class="key key-num" onclick="kp('7')">7</button>
+    <button class="key key-num" onclick="kp('8')">8</button>
+    <button class="key key-num" onclick="kp('9')">9</button>
+    <button class="key key-op"  onclick="kp('/')">÷</button>
+    <button class="key key-op"  onclick="kp('(')">(</button>
+    <button class="key key-op"  onclick="kp(')')">)</button>
+    <button class="key key-ac"  onclick="kp('AC')">AC</button>
+
+    <!-- Fila 2: dígitos medios + funciones trig -->
+    <button class="key key-num" onclick="kp('4')">4</button>
+    <button class="key key-num" onclick="kp('5')">5</button>
+    <button class="key key-num" onclick="kp('6')">6</button>
+    <button class="key key-op"  onclick="kp('*')">×</button>
+    <button class="key key-fn"  onclick="kp('sin(')">sin</button>
+    <button class="key key-fn"  onclick="kp('cos(')">cos</button>
+    <button class="key key-fn"  onclick="kp('tan(')">tan</button>
+
+    <!-- Fila 3: dígitos inferiores + funciones log -->
+    <button class="key key-num" onclick="kp('1')">1</button>
+    <button class="key key-num" onclick="kp('2')">2</button>
+    <button class="key key-num" onclick="kp('3')">3</button>
+    <button class="key key-op"  onclick="kp('-')">−</button>
+    <button class="key key-fn"  onclick="kp('ln(')">ln</button>
+    <button class="key key-fn"  onclick="kp('exp(')">exp</button>
+    <button class="key key-fn"  onclick="kp('sqrt(')">√</button>
+
+    <!-- Fila 4: cero + especiales derivada -->
+    <button class="key key-num" onclick="kp('0')">0</button>
+    <button class="key key-num" onclick="kp('.')">.</button>
+    <button class="key key-fn"  onclick="kp('x')">x</button>
+    <button class="key key-op"  onclick="kp('+')">+</button>
+    <button class="key key-spec"onclick="kp('y')">y</button>
+    <button class="key key-spec"onclick="kp('PRIME')">'</button>
+    <button class="key key-del" onclick="kp('DEL')">⌫</button>
+
+    <!-- Fila 5: navegación + especiales -->
+    <button class="key key-nav" onclick="kp('UP')">▲</button>
+    <button class="key key-nav" onclick="kp('DOWN')">▼</button>
+    <button class="key key-nav" onclick="kp('LEFT')">◄</button>
+    <button class="key key-nav" onclick="kp('RIGHT')">►</button>
+    <button class="key key-enter" onclick="kp('ENTER')">ENT</button>
+    <button class="key key-spec" onclick="kp('WR')">W[]</button>
+    <button class="key key-spec" onclick="kp('LP')">L{}</button>
+  </div>
+</div>
+
+<!-- ── PANEL DE CONTROL ── -->
+<div id="control-panel">
+  <div class="panel-row">
+    <label>Servidor:</label>
+    <input type="text" id="server-url" value="http://localhost:5000" placeholder="http://IP:5000">
+    <button class="panel-btn" onclick="testConexion()">▶ Test</button>
+  </div>
+  <div class="panel-row" style="justify-content:center">
+    <span id="server-status" class="status-wait">● Desconectado</span>
+  </div>
+  <div id="info-text">
+    Teclado PC: ↑↓ menú · ←→ páginas · Enter · Esc=atrás · Backspace<br>
+    Botón y + ' (primas) construye y' → y'' → y''' → y''''
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════
+     JAVASCRIPT — MÁQUINA DE ESTADOS
+════════════════════════════════════════════ -->
+<script>
+'use strict';
+
+// ── Constantes de pantalla ──────────────────────────────────────────────────
+const MAX_CHARS  = 26;   // caracteres por línea (igual que partir_texto Python)
+const LINES_PAGE = 30;   // líneas de contenido por página de resultados
+
+// ── Estado global ───────────────────────────────────────────────────────────
+const S = {
+  mode:       'menu_principal', // pantalla activa
+  menuIdx:    0,                // item seleccionado en el menú actual
+  page:       0,                // página actual al mostrar resultados
+  totalPages: 1,
+  resultLines:[],               // líneas del resultado listo para pantalla
+  serverOk:   false,
+  serverUrl:  'http://localhost:5000',
+  // Buffers de entrada
+  fields: {
+    edo:       { ec:'', fg:'0', ci_y0:'0', ci_dy0:'0' },
+    wronskiano:{ ec:'', x0:'1', W0:'1',  xf:'5'      },
+    laplace:   { ec:'', fg:'0', ci_y0:'0', ci_dy0:'0' },
+    ayuda:     { pregunta:'' },
+  },
+  currentField: 0,    // índice del campo activo en formularios
+  waiting: false,     // esperando respuesta del servidor
+};
+
+// ── Menús definidos ─────────────────────────────────────────────────────────
+const MENUS = {
+  menu_principal: {
+    titulo: 'MENU PRINCIPAL',
+    items: [
+      { label:'1. Ec. Diferenciales', action: ()=>setMode('menu_edo') },
+      { label:'2. Predeterminados',   action: ()=>setMode('menu_predet') },
+      { label:'3. Listar modulos',    action: ()=>apiListar() },
+      { label:'4. Ayuda',             action: ()=>setMode('input_ayuda') },
+    ],
+  },
+  menu_edo: {
+    titulo: 'EC. DIFERENCIALES',
+    items: [
+      { label:'1. Ingresar EDO',  action: ()=>setMode('input_edo') },
+      { label:'2. Wronskiano',    action: ()=>setMode('input_wronskiano') },
+      { label:'3. Laplace',       action: ()=>setMode('input_laplace') },
+      { label:'4. Ayuda EDO',     action: ()=>setMode('input_ayuda') },
+      { label:'<-- Volver',       action: ()=>setMode('menu_principal') },
+    ],
+  },
+  menu_predet: {
+    titulo: 'PROBLEMAS PREDET.',
+    items: [
+      { label:'A. Wronskiano(Abel)', action: ()=>apiPredeterminado('prob_A') },
+      { label:'B. EDO orden 4',      action: ()=>apiPredeterminado('prob_B') },
+      { label:'<-- Volver',          action: ()=>setMode('menu_principal') },
+    ],
+  },
+};
+
+// ── Campos de los formularios de entrada ────────────────────────────────────
+const FORM_FIELDS = {
+  input_edo:        ['ec','fg','ci_y0','ci_dy0'],
+  input_wronskiano: ['ec','x0','W0','xf'],
+  input_laplace:    ['ec','fg','ci_y0','ci_dy0'],
+  input_ayuda:      ['pregunta'],
+};
+
+const FORM_LABELS = {
+  ec:       'Ecuacion:  ',
+  fg:       'Forzante:  ',
+  ci_y0:    'y(0)=      ',
+  ci_dy0:   "y'(0)=     ",
+  x0:       'x0=        ',
+  W0:       'W0=        ',
+  xf:       'xf=        ',
+  pregunta: 'Pregunta:  ',
+};
+
+const FORM_DOMAIN = {
+  input_edo:        'edo',
+  input_wronskiano: 'wronskiano',
+  input_laplace:    'laplace',
+  input_ayuda:      'ayuda',
+};
+
+// ── Utilidades de texto ─────────────────────────────────────────────────────
+
+/** Parte texto en líneas de max chars, respetando funciones matemáticas. */
+function partirTexto(texto, maxC = MAX_CHARS) {
+  const PROT = ['sin(', 'cos(', 'tan(', 'exp(', 'sqrt(', 'ln(', 'log(', 'arc'];
+  if (texto.length <= maxC) return [texto];
+
+  const lineas = [];
+  let resto = texto;
+
+  while (resto.length > maxC) {
+    let corte = maxC;
+
+    // Buscar punto de corte hacia atrás
+    for (let i = Math.min(maxC, resto.length - 1); i > 0; i--) {
+      const c    = resto[i];
+      const prev = i > 0 ? resto[i-1] : '';
+      if (c === ' ') { corte = i; break; }
+      if ((c === '+' || c === '-') && !['e','E','(', '^'].includes(prev)) {
+        corte = i; break;
+      }
+    }
+
+    // Verificar que no cortamos en medio de función protegida
+    const frag = resto.slice(0, corte);
+    let ajustado = false;
+    for (const prot of PROT) {
+      for (let k = 1; k < prot.length; k++) {
+        if (frag.endsWith(prot.slice(0, k))) {
+          // Retroceder hasta espacio u operador
+          let pos = frag.length - k;
+          for (let j = pos - 1; j > 0; j--) {
+            if (' +-*/'.includes(resto[j])) { corte = j; ajustado = true; break; }
+          }
+          if (!ajustado) corte = Math.max(1, frag.length - k);
+          ajustado = true; break;
+        }
+      }
+      if (ajustado) break;
+    }
+
+    lineas.push(resto.slice(0, corte).trimEnd());
+    resto = resto.slice(corte).trimStart();
+  }
+
+  if (resto) lineas.push(resto);
+  return lineas;
+}
+
+/** Resalta fracciones (patrón a/b) con span.frac */
+function resaltarFracciones(txt) {
+  // Resaltar patrones tipo: 2/25, x**2, exp(...), etc.
+  return txt
+    .replace(/(\d+|\w[\w*]*)\s*\/\s*(\d+|\w[\w*]*)/g,
+             '<span class="frac">$1/$2</span>')
+    .replace(/\*\*/g, '<span class="frac">^</span>');
+}
+
+/** Crea div con clase y texto (HTML escapado o con resaltado) */
+function mkLine(texto, cls = 'line-normal', highlight = false) {
+  const div = document.createElement('div');
+  div.className = cls;
+  if (highlight) {
+    div.innerHTML = resaltarFracciones(_esc(texto));
+  } else {
+    div.textContent = texto;
+  }
+  return div;
+}
+
+/** Escape HTML básico */
+function _esc(t) {
+  return t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+/** Pad derecho para alinear columnas */
+function rpad(str, n) { return (str + ' '.repeat(n)).slice(0, n); }
+
+// ── Actualizar pantalla ─────────────────────────────────────────────────────
+
+function render() {
+  const content = document.getElementById('screen-content');
+  content.innerHTML = '';
+
+  const mode = S.mode;
+
+  // Actualizar cabecera
+  document.getElementById('hdr-mode').textContent =
+    mode.replace('menu_','').replace('input_','').toUpperCase().slice(0,8);
+
+  if (mode.startsWith('menu_')) {
+    renderMenu(content, MENUS[mode]);
+  } else if (mode.startsWith('input_')) {
+    renderForm(content, mode);
+  } else if (mode === 'resultado') {
+    renderResultado(content);
+  } else if (mode === 'esperando') {
+    renderEsperando(content);
+  }
+
+  actualizarStatus();
+  actualizarScrollbar();
+}
+
+function renderMenu(content, menu) {
+  document.getElementById('hdr-title').textContent = menu.titulo;
+
+  content.appendChild(mkLine('─'.repeat(MAX_CHARS), 'line-dim'));
+  menu.items.forEach((item, i) => {
+    const cls = (i === S.menuIdx) ? 'line-selected' : 'line-normal';
+    const prefix = (i === S.menuIdx) ? '> ' : '  ';
+    const div = document.createElement('div');
+    div.className = cls;
+    div.textContent = (prefix + item.label).slice(0, MAX_CHARS);
+    content.appendChild(div);
+  });
+  content.appendChild(mkLine('─'.repeat(MAX_CHARS), 'line-dim'));
+  content.appendChild(mkLine('', 'line-dim'));
+  content.appendChild(mkLine('▲▼ navegar  ENT=selec', 'line-dim'));
+  content.appendChild(mkLine('ESC=volver', 'line-dim'));
+}
+
+function renderForm(content, mode) {
+  const domain  = FORM_DOMAIN[mode];
+  const flds    = FORM_FIELDS[mode];
+  const vals    = S.fields[domain];
+  const lbl     = FORM_LABELS;
+
+  document.getElementById('hdr-title').textContent =
+    mode.replace('input_','').toUpperCase();
+
+  content.appendChild(mkLine('─'.repeat(MAX_CHARS), 'line-dim'));
+
+  flds.forEach((f, i) => {
+    const val    = vals[f] || '';
+    const active = (i === S.currentField);
+    const cursor = active ? '█' : '';
+    const rawLine = lbl[f] + val + cursor;
+    const lines  = partirTexto(rawLine, MAX_CHARS);
+
+    lines.forEach((ln, li) => {
+      const cls = active ? (li === 0 ? 'line-input' : 'line-cursor') : 'line-normal';
+      content.appendChild(mkLine(ln, cls));
+    });
+  });
+
+  content.appendChild(mkLine('─'.repeat(MAX_CHARS), 'line-dim'));
+  content.appendChild(mkLine('▲▼=campo  ENT=resolver', 'line-dim'));
+  content.appendChild(mkLine('ESC=volver  AC=borrar', 'line-dim'));
+}
+
+function renderResultado(content) {
+  const page      = S.page;
+  const total     = S.totalPages;
+  const startLine = page * LINES_PAGE;
+  const endLine   = Math.min(startLine + LINES_PAGE, S.resultLines.length);
+  const linesToShow = S.resultLines.slice(startLine, endLine);
+
+  document.getElementById('hdr-title').textContent = 'RESULTADO';
+
+  linesToShow.forEach(({ text, cls }) => {
+    const div = document.createElement('div');
+    div.className = cls;
+    div.innerHTML = resaltarFracciones(_esc(text));
+    content.appendChild(div);
+  });
+
+  // Rellenar espacio vacío para que no quede en blanco
+  for (let i = linesToShow.length; i < LINES_PAGE; i++) {
+    content.appendChild(mkLine('', 'line-normal'));
+  }
+}
+
+function renderEsperando(content) {
+  document.getElementById('hdr-title').textContent = 'CALCULANDO';
+  const frames = ['⠋','⠙','⠹','⠸','⠼','⠴','⠦','⠧','⠇','⠏'];
+  const f = frames[Math.floor(Date.now() / 150) % frames.length];
+  content.appendChild(mkLine('', 'line-normal'));
+  content.appendChild(mkLine('   Conectando al', 'line-normal'));
+  content.appendChild(mkLine('   servidor...', 'line-normal'));
+  content.appendChild(mkLine(`   ${f} Procesando`, 'line-input'));
+  content.appendChild(mkLine('', 'line-normal'));
+  content.appendChild(mkLine('   (SymPy calculando)', 'line-dim'));
+}
+
+function actualizarStatus() {
+  const stL = document.getElementById('st-left');
+  const stR = document.getElementById('st-right');
+
+  if (S.mode === 'resultado') {
+    stL.textContent = `pag ${S.page+1}/${S.totalPages}`;
+  } else {
+    stL.textContent = `lin ${S.mode.slice(0,8)}`;
+  }
+
+  const srvTxt = S.serverOk ? 'SRV:OK' : 'SRV:--';
+  stR.textContent = srvTxt;
+  stR.style.color = S.serverOk ? '#44FF44' : '#888';
+}
+
+function actualizarScrollbar() {
+  const thumb = document.getElementById('scroll-thumb');
+  if (S.mode === 'resultado' && S.totalPages > 1) {
+    const pct  = S.page / (S.totalPages - 1);
+    const barH = 296 - 24; // altura útil de la barra
+    const thH  = Math.max(20, barH / S.totalPages);
+    const top  = pct * (barH - thH);
+    thumb.style.height = thH + 'px';
+    thumb.style.top    = top + 'px';
+  } else {
+    thumb.style.height = '0px';
+  }
+}
+
+// ── Cambio de modo ───────────────────────────────────────────────────────────
+
+function setMode(mode) {
+  S.mode = mode;
+  S.menuIdx     = 0;
+  S.currentField= 0;
+  S.page        = 0;
+  render();
+}
+
+// ── Resultados: preparar líneas ──────────────────────────────────────────────
+
+/**
+ * Procesa la respuesta del servidor y genera las líneas de pantalla.
+ * Cada línea tiene { text: str, cls: str }
+ */
+function prepararResultado(data, titulo) {
+  const lines = [];
+
+  const add = (txt, cls = 'line-normal') => {
+    partirTexto(String(txt), MAX_CHARS).forEach(ln => lines.push({ text: ln, cls }));
+  };
+
+  add('─'.repeat(MAX_CHARS), 'line-dim');
+  add(titulo || 'RESULTADO', 'line-title');
+  add('─'.repeat(MAX_CHARS), 'line-dim');
+
+  // Solución principal
+  if (data.solucion) {
+    add('Solucion:', 'line-title');
+    add(data.solucion, 'line-result');
+    add('', 'line-normal');
+  }
+
+  // Datos específicos por tipo
+  if (data.W_xf !== undefined) {
+    add(`W(xf) = ${data.W_xf}`, 'line-result');
+    add(`W num = ${data.W_xf_numerico?.toFixed(6)}`, 'line-result');
+    add(`P(x)  = ${data.P_x}`, 'line-normal');
+    add(`IntP  = ${data.integral_P}`, 'line-normal');
+    if (data.W_general) add(`W(x)  = ${data.W_general}`, 'line-normal');
+    add('', 'line-normal');
+  }
+
+  if (data.tipo)      add(`Tipo: ${data.tipo}`, 'line-normal');
+  if (data.resonancia !== undefined)
+    add(`Resonancia: ${data.resonancia ? 'SI' : 'no'}`, 'line-normal');
+  if (data.Y_s && data.Y_s !== 'ver pasos')
+    add(`F(s) = ${data.Y_s}`, 'line-normal');
+
+  add('─'.repeat(MAX_CHARS), 'line-dim');
+
+  // Pasos paso a paso
+  if (data.pasos?.length) {
+    add('PASOS:', 'line-title');
+    data.pasos.forEach((p, i) => add(`${i+1}. ${p}`, 'line-normal'));
+  }
+
+  // Pasos en formato pantalla si vienen del servidor
+  if (data.pantalla?.length && !data.pasos?.length) {
+    add('PASOS:', 'line-title');
+    data.pantalla.forEach(ln => lines.push({ text: ln, cls: 'line-normal' }));
+  }
+
+  // Ayuda: pasos como resultado principal
+  if (data.pregunta) {
+    add(`> ${data.pregunta}`, 'line-input');
+    add('', 'line-normal');
+    (data.pasos || []).forEach(p => add(p, 'line-normal'));
+  }
+
+  add('', 'line-normal');
+  add('◄► para páginas', 'line-dim');
+  add('ESC = volver', 'line-dim');
+
+  S.resultLines = lines;
+  S.totalPages  = Math.max(1, Math.ceil(lines.length / LINES_PAGE));
+  S.page        = 0;
+  S.mode        = 'resultado';
+  render();
+}
+
+function mostrarError(msg) {
+  const lines = [];
+  const add = (t, c) => lines.push({ text: t, cls: c });
+  add('─'.repeat(MAX_CHARS), 'line-dim');
+  add('ERROR', 'line-error');
+  add('─'.repeat(MAX_CHARS), 'line-dim');
+  partirTexto(msg, MAX_CHARS).forEach(l => add(l, 'line-error'));
+  add('', 'line-normal');
+  add('ESC = volver', 'line-dim');
+
+  S.resultLines = lines;
+  S.totalPages  = 1;
+  S.page        = 0;
+  S.mode        = 'resultado';
+  render();
+}
+
+// ── Llamadas al servidor ─────────────────────────────────────────────────────
+
+async function _apiCall(path, body = null) {
+  const url = (document.getElementById('server-url').value || S.serverUrl).replace(/\/$/, '');
+  const opts = body !== null
+    ? { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) }
+    : { method:'GET' };
+
+  const resp = await fetch(url + path, opts);
+  const data = await resp.json();
+  if (!resp.ok || data.ok === false) throw new Error(data.error || `HTTP ${resp.status}`);
+  return data;
+}
+
+async function testConexion() {
+  const el = document.getElementById('server-status');
+  el.className = 'status-wait'; el.textContent = '● Conectando...';
+  try {
+    const d = await _apiCall('/ping');
+    S.serverOk  = true;
+    S.serverUrl = document.getElementById('server-url').value;
+    el.className = 'status-ok';
+    el.textContent = `● Activo (${d.version || 'v?'})`;
+    actualizarStatus();
+  } catch(e) {
+    S.serverOk = false;
+    el.className = 'status-err';
+    el.textContent = `● Error: ${e.message.slice(0,30)}`;
+    actualizarStatus();
+  }
+}
+
+async function apiListar() {
+  setMode('esperando');
+  try {
+    const d = await _apiCall('/listar');
+    const lines = [];
+    const add = (t, c) => lines.push({ text: t, cls: c });
+    add('─'.repeat(MAX_CHARS), 'line-dim');
+    add('MODULOS DISPONIBLES', 'line-title');
+    add('─'.repeat(MAX_CHARS), 'line-dim');
+    d.modulos.forEach((m, i) => {
+      add(`${i+1}. ${m.nombre}`, 'line-normal');
+      partirTexto(m.descripcion, MAX_CHARS).forEach(l => add(`   ${l}`, 'line-dim'));
+      add('', 'line-normal');
+    });
+    add('ESC = volver', 'line-dim');
+
+    S.resultLines = lines;
+    S.totalPages  = Math.max(1, Math.ceil(lines.length / LINES_PAGE));
+    S.page        = 0;
+    S.mode        = 'resultado';
+    render();
+  } catch(e) {
+    mostrarError(`No se pudo conectar:\n${e.message}`);
+  }
+}
+
+async function apiPredeterminado(id) {
+  setMode('esperando');
+  try {
+    const d = await _apiCall('/predeterminado', { id });
+    S.serverOk = true;
+    actualizarStatus();
+    prepararResultado(d, d.nombre || id);
+  } catch(e) {
+    mostrarError(e.message);
+  }
+}
+
+async function apiResolver() {
+  const mode   = S.mode;
+  const domain = FORM_DOMAIN[mode];
+  const vals   = S.fields[domain];
+
+  S.mode = 'esperando';
+  render();
+
+  try {
+    let path = `/${domain}`;
+    let body;
+
+    if (domain === 'edo') {
+      body = {
+        ec: vals.ec,
+        fg: vals.fg || '0',
+        ci: buildCI(vals.ci_y0, vals.ci_dy0),
+      };
+    } else if (domain === 'wronskiano') {
+      body = {
+        ec: vals.ec,
+        x0: parseFloat(vals.x0) || 0,
+        W0: parseFloat(vals.W0) || 1,
+        xf: parseFloat(vals.xf) || 1,
+      };
+    } else if (domain === 'laplace') {
+      body = {
+        ec: vals.ec,
+        fg: vals.fg || '0',
+        ci: buildCI(vals.ci_y0, vals.ci_dy0),
+      };
+    } else if (domain === 'ayuda') {
+      path = '/ayuda';
+      body = { pregunta: vals.pregunta };
+    }
+
+    const d = await _apiCall(path, body);
+    S.serverOk = true;
+    actualizarStatus();
+    prepararResultado(d, domain.toUpperCase());
+  } catch(e) {
+    mostrarError(e.message);
+  }
+}
+
+function buildCI(y0, dy0) {
+  const ci = {};
+  if (y0  && y0  !== '0') ci['y(0)']  = y0;
+  if (dy0 && dy0 !== '0') ci["y'(0)"] = dy0;
+  return ci;
+}
+
+// ── Entrada de teclado ───────────────────────────────────────────────────────
+
+/** Tecla presionada (desde botón HTML o evento de teclado PC) */
+function kp(tecla) {
+  flashKey(tecla);
+  const mode = S.mode;
+
+  // Navegación global
+  if (tecla === 'ESC' || tecla === 'BACK') {
+    handleBack(); return;
+  }
+
+  if (mode.startsWith('menu_')) {
+    handleMenuKey(tecla); return;
+  }
+
+  if (mode.startsWith('input_')) {
+    handleInputKey(tecla); return;
+  }
+
+  if (mode === 'resultado') {
+    handleResultKey(tecla); return;
+  }
+}
+
+function handleBack() {
+  const mode = S.mode;
+  if (mode === 'menu_principal') return;
+  if (mode === 'menu_edo')       { setMode('menu_principal'); return; }
+  if (mode === 'menu_predet')    { setMode('menu_principal'); return; }
+  if (mode.startsWith('input_'))  { setMode('menu_principal'); return; }
+  if (mode === 'resultado')       { setMode('menu_principal'); return; }
+  setMode('menu_principal');
+}
+
+function handleMenuKey(tecla) {
+  const menu  = MENUS[S.mode];
+  const items = menu.items;
+  if (tecla === 'UP'    || tecla === 'ArrowUp')
+    S.menuIdx = Math.max(0, S.menuIdx - 1);
+  else if (tecla === 'DOWN' || tecla === 'ArrowDown')
+    S.menuIdx = Math.min(items.length - 1, S.menuIdx + 1);
+  else if (tecla === 'ENTER' || tecla === 'Enter')
+    items[S.menuIdx].action();
+  // Teclas numéricas de atajo
+  else if (tecla >= '1' && tecla <= '9') {
+    const idx = parseInt(tecla) - 1;
+    if (idx < items.length) { S.menuIdx = idx; items[idx].action(); }
+  }
+  else if (tecla === 'WR') { setMode('input_wronskiano'); return; }
+  else if (tecla === 'LP') { setMode('input_laplace'); return; }
+  render();
+}
+
+function handleInputKey(tecla) {
+  const mode   = S.mode;
+  const domain = FORM_DOMAIN[mode];
+  const flds   = FORM_FIELDS[mode];
+  const vals   = S.fields[domain];
+  const curFld = flds[S.currentField];
+
+  if (tecla === 'UP'    || tecla === 'ArrowUp')
+    S.currentField = Math.max(0, S.currentField - 1);
+  else if (tecla === 'DOWN' || tecla === 'ArrowDown')
+    S.currentField = Math.min(flds.length - 1, S.currentField + 1);
+  else if (tecla === 'ENTER' || tecla === 'Enter') {
+    if (S.currentField < flds.length - 1)
+      S.currentField++;
+    else
+      apiResolver();
+    render(); return;
+  }
+  else if (tecla === 'AC') {
+    vals[curFld] = '';
+  }
+  else if (tecla === 'DEL' || tecla === 'Backspace') {
+    vals[curFld] = (vals[curFld] || '').slice(0, -1);
+  }
+  else if (tecla === 'PRIME') {
+    vals[curFld] = acumularPrima(vals[curFld] || '');
+  }
+  else if (tecla === 'WR') {
+    setMode('input_wronskiano'); return;
+  }
+  else if (tecla === 'LP') {
+    setMode('input_laplace'); return;
+  }
+  else if (tecla === 'LEFT'  || tecla === 'ArrowLeft')  {/* sin efecto en input */}
+  else if (tecla === 'RIGHT' || tecla === 'ArrowRight') {/* sin efecto en input */}
+  else if (isCharKey(tecla)) {
+    // Mapear × a * y ÷ a /
+    const ch = tecla === '×' ? '*' : tecla === '÷' ? '/' : tecla;
+    vals[curFld] = (vals[curFld] || '') + ch;
+  }
+
+  render();
+}
+
+function handleResultKey(tecla) {
+  if (tecla === 'LEFT'  || tecla === 'ArrowLeft')
+    S.page = Math.max(0, S.page - 1);
+  else if (tecla === 'RIGHT' || tecla === 'ArrowRight')
+    S.page = Math.min(S.totalPages - 1, S.page + 1);
+  else if (tecla === 'UP'   || tecla === 'ArrowUp')
+    S.page = Math.max(0, S.page - 1);
+  else if (tecla === 'DOWN' || tecla === 'ArrowDown')
+    S.page = Math.min(S.totalPages - 1, S.page + 1);
+  render();
+}
+
+/** Acumula prima en el buffer: y → y' → y'' → y''' → y'''' */
+function acumularPrima(buf) {
+  // Buscar y seguido de primas al final del buffer
+  const m = buf.match(/(y'+)$/);
+  if (m) {
+    const primas = m[1].length - 1; // cuántas primas tiene actualmente
+    if (primas < 4) return buf + "'";
+    return buf; // máximo 4 primas
+  }
+  if (buf.endsWith('y')) return buf + "'";
+  return buf + "y'";
+}
+
+/** ¿Es esta tecla un carácter imprimible para el buffer? */
+function isCharKey(k) {
+  if (k.length === 1 && k >= ' ' && k !== 'Enter') return true;
+  // Tokens de función
+  const tokens = ['sin(','cos(','tan(','ln(','exp(','sqrt(','pi','x','y',
+                  '+','-','*','/','(',')','^','.'];
+  return tokens.includes(k);
+}
+
+// ── Flash visual de tecla presionada ────────────────────────────────────────
+
+function flashKey(tecla) {
+  document.querySelectorAll('.key').forEach(btn => {
+    if (btn.textContent.trim() === tecla ||
+        btn.getAttribute('onclick')?.includes(`'${tecla}'`)) {
+      btn.classList.add('pressed');
+      setTimeout(() => btn.classList.remove('pressed'), 120);
+    }
+  });
+}
+
+// ── Teclado físico del PC ────────────────────────────────────────────────────
+
+document.addEventListener('keydown', e => {
+  // No capturar cuando el foco está en los inputs del panel de control
+  if (e.target.tagName === 'INPUT') return;
+
+  const map = {
+    'ArrowUp':    'UP',
+    'ArrowDown':  'DOWN',
+    'ArrowLeft':  'LEFT',
+    'ArrowRight': 'RIGHT',
+    'Enter':      'ENTER',
+    'Escape':     'ESC',
+    'Backspace':  'DEL',
+    'Delete':     'DEL',
+  };
+
+  const tecla = map[e.key] || e.key;
+
+  // Prevenir scroll de página con flechas
+  if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key))
+    e.preventDefault();
+
+  kp(tecla);
+});
+
+// ── Animación de "Esperando" ─────────────────────────────────────────────────
+
+let _waitInterval = null;
+
+// Observar cambio de modo para iniciar/detener animación
+const _origSetMode = setMode;
+// (ya no sobreescribimos setMode, pero render llama al modo correcto)
+setInterval(() => {
+  if (S.mode === 'esperando') render();
+}, 200);
+
+// ── Inicialización ───────────────────────────────────────────────────────────
+
+// Datos de ejemplo pre-cargados
+S.fields.wronskiano.ec = "x*y'' + 2*y'";
+S.fields.wronskiano.x0 = '1';
+S.fields.wronskiano.W0 = '2';
+S.fields.wronskiano.xf = '5';
+
+S.fields.edo.ec = "y'' + 4*y";
+S.fields.edo.fg = '0';
+S.fields.edo.ci_y0  = '1';
+S.fields.edo.ci_dy0 = '0';
+
+S.fields.laplace.ec     = "y'' + 3*y' + 2*y";
+S.fields.laplace.fg     = 'sin(x)';
+S.fields.laplace.ci_y0  = '0';
+S.fields.laplace.ci_dy0 = '1';
+
+S.fields.ayuda.pregunta = 'como calcular wronskiano';
+
+// Intentar conexión al cargar
+window.addEventListener('load', () => {
+  render();
+  // Intento silencioso de conexión al servidor
+  testConexion().catch(() => {});
+});
+</script>
+</body>
+</html>
